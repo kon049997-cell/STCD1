@@ -29,21 +29,16 @@ jobs:
       - name: Install dependencies
         run: npm install --no-audit --no-fund
 
-      - name: Build static app for GitHub Pages
-        env:
-          VITE_BASE_PATH: "/STCD/"
-          VITE_STATIC_MODE: "true"
-        run: npm run build
+      - name: Build single-file standalone docs/index.html
+        run: npm run build:github
 
-      - name: Prepare GitHub Pages artifacts
-        run: |
-          touch dist/.nojekyll
-          cp dist/index.html dist/404.html
+      - name: Prepare 404 fallback
+        run: cp docs/index.html docs/404.html
 
       - name: Upload Pages artifact
         uses: actions/upload-pages-artifact@v3
         with:
-          path: dist
+          path: docs
 
   deploy:
     environment:

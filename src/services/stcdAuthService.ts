@@ -74,21 +74,34 @@ export function isStaticMode(): boolean {
   return staticModeActive;
 }
 
-export function getStoredSpreadsheetIdPreference(): string | null {
+function getScopedSpreadsheetKey(accountKey?: string | null): string {
+  const normalized = (accountKey || '').trim().toLowerCase();
+  return normalized
+    ? `${PREF_SPREADSHEET_ID_KEY}::${encodeURIComponent(normalized)}`
+    : PREF_SPREADSHEET_ID_KEY;
+}
+
+export function getStoredSpreadsheetIdPreference(accountKey?: string | null): string | null {
   try {
-    const val = window.localStorage.getItem(PREF_SPREADSHEET_ID_KEY);
+    if (!accountKey) return null;
+    const val = window.localStorage.getItem(getScopedSpreadsheetKey(accountKey));
     return val && val.trim() ? val.trim() : null;
   } catch {
     return null;
   }
 }
 
-function setStoredSpreadsheetIdPreference(spreadsheetId: string | null): void {
+function setStoredSpreadsheetIdPreference(
+  spreadsheetId: string | null,
+  accountKey?: string | null
+): void {
   try {
+    if (!accountKey) return;
+    const key = getScopedSpreadsheetKey(accountKey);
     if (spreadsheetId && spreadsheetId.trim()) {
-      window.localStorage.setItem(PREF_SPREADSHEET_ID_KEY, spreadsheetId.trim());
+      window.localStorage.setItem(key, spreadsheetId.trim());
     } else {
-      window.localStorage.removeItem(PREF_SPREADSHEET_ID_KEY);
+      window.localStorage.removeItem(key);
     }
   } catch {
     // Ignore storage restriction errors
@@ -102,6 +115,7 @@ export function buildClientGoogleUser(fbUser: {
   photoURL: string | null;
 }): StcdUser {
   const email = (fbUser.email || '').trim().toLowerCase();
+  const accountKey = email || fbUser.uid;
   const displayName = (fbUser.displayName || email.split('@')[0] || 'Pengguna Google').trim();
   const nowIso = new Date().toISOString();
   return {
@@ -113,7 +127,7 @@ export function buildClientGoogleUser(fbUser: {
     authProvider: 'google',
     googleSub: fbUser.uid,
     picture: fbUser.photoURL || undefined,
-    activeSpreadsheetId: getStoredSpreadsheetIdPreference(),
+    activeSpreadsheetId: getStoredSpreadsheetIdPreference(accountKey),
     failedAttempts: 0,
     isLocked: false,
     lockedUntil: null,
@@ -259,7 +273,8 @@ export async function saveActiveSpreadsheetPreference(
   spreadsheetId: string | null,
   currentUserFallback?: StcdUser
 ): Promise<{ user: StcdUser }> {
-  setStoredSpreadsheetIdPreference(spreadsheetId);
+  const accountKey = currentUserFallback?.email || currentUserFallback?.googleSub || currentUserFallback?.id;
+  setStoredSpreadsheetIdPreference(spreadsheetId, accountKey);
   if (staticModeActive || !inMemoryAccessToken) {
     if (currentUserFallback) {
       return {

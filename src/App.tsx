@@ -336,7 +336,7 @@ function StcdWorkspace({
           return;
         } catch (err) {
           if (handleGoogleUnauthorized(err)) return;
-          void saveActiveSpreadsheetPreference(null).catch(() => {});
+          void saveActiveSpreadsheetPreference(null, currentUser).catch(() => {});
         }
       }
 
@@ -357,11 +357,12 @@ function StcdWorkspace({
         return;
       }
 
-      // 3) No spreadsheet exists yet — create & populate a fresh STCD Database automatically
+      // 3) No spreadsheet exists yet — create & populate a fresh STCD Database automatically for this account
       setProvisionStage('Membuat spreadsheet database baru di Google Drive...');
+      const accountSuffix = actorEmail ? ` — ${actorEmail}` : '';
       const createdDb = await createDatabaseSpreadsheet(
         token,
-        DEFAULT_SPREADSHEET_TITLE,
+        `${DEFAULT_SPREADSHEET_TITLE}${accountSuffix}`,
         actorEmail,
         { includeStarterRow: true }
       );
@@ -1327,6 +1328,7 @@ function AppShell() {
         />
       ) : (
         <StcdWorkspace
+          key={stcdUser.id}
           currentUser={stcdUser}
           onUserUpdated={setStcdUser}
           onGoogleSessionExpired={handleGoogleSessionExpired}

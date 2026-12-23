@@ -1,7 +1,7 @@
 /**
- * STCD — Google-Only Sign-In Screen
- * Authenticated backend screen restricted exclusively to Google Sign-In.
- * Automatically connects and loads data from Google Sheets after login.
+ * STCD — Google-Only Login Screen
+ * Displays ONLY the Google Sign-In button. Each Google account connects
+ * exclusively to its own Google Sheets database automatically after login.
  */
 
 import { Loader2 } from 'lucide-react';
@@ -37,8 +37,8 @@ export function StcdAuthScreen({
             Masuk ke {APP_NAME}
           </h1>
           <p className="mt-2.5 text-sm text-slate-400 leading-relaxed">
-            Gunakan akun Google Anda untuk masuk. Setelah berhasil login, data dari Google Sheets
-            akan dimuat secara otomatis.
+            Masuk menggunakan akun Google. Setiap akun Google memiliki database Google Sheets
+            terpisah yang dimuat otomatis setelah login.
           </p>
 
           <div className="mt-8 flex flex-col items-center gap-4">
@@ -93,11 +93,6 @@ export function StcdAuthScreen({
               </p>
             ) : null}
           </div>
-
-          <p className="mt-8 text-[11px] text-slate-500 leading-relaxed">
-            Memerlukan izin akses Google Sheets dan Google Drive (khusus file aplikasi) untuk
-            membaca dan menyimpan data Anda.
-          </p>
         </div>
       </main>
     </div>
