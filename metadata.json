@@ -1,0 +1,8 @@
+{
+  "name": "Remix STCD",
+  "description": "Aplikasi STCD lengkap dengan autentikasi username/password backend, manajemen akun, dan database Google Sheets.",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}
