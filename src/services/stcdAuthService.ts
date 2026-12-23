@@ -1,8 +1,11 @@
 /**
- * STCD — Google-Only Backend Auth Client
- * - Google Sign-In passes OAuth Bearer token to /api/v1/auth/google.
- * - Backend session JWT is kept strictly in JS memory (never localStorage/sessionStorage).
+ * STCD — Google-Only Auth Client (Full-Stack + Static GitHub Pages Mode)
+ * - In full-stack mode, passes Google OAuth Bearer token to /api/v1/auth/google.
+ * - In static mode (e.g. GitHub Pages), operates directly with Firebase Google Auth + Google Sheets.
+ * - Access tokens are kept strictly in JS memory (never localStorage/sessionStorage).
  */
+
+import { APP_NAME, APP_VERSION, PREF_SPREADSHEET_ID_KEY } from '../config/constants';
 
 export type StcdUserRole = 'admin' | 'user';
 
@@ -28,6 +31,7 @@ export interface StcdAuthStatus {
   appName: string;
   version: string;
   authProvider: 'google';
+  mode?: 'backend' | 'static';
   totalUsers: number;
 }
 
@@ -64,6 +68,60 @@ const AUTH_BASE = '/api/v1/auth';
 // Strictly in-memory backend session JWT (never written to browser storage)
 let inMemoryAccessToken: string | null = null;
 let onSessionClearedCallback: (() => void) | null = null;
+let staticModeActive = import.meta.env.VITE_STATIC_MODE === 'true';
+
+export function isStaticMode(): boolean {
+  return staticModeActive;
+}
+
+export function getStoredSpreadsheetIdPreference(): string | null {
+  try {
+    const val = window.localStorage.getItem(PREF_SPREADSHEET_ID_KEY);
+    return val && val.trim() ? val.trim() : null;
+  } catch {
+    return null;
+  }
+}
+
+function setStoredSpreadsheetIdPreference(spreadsheetId: string | null): void {
+  try {
+    if (spreadsheetId && spreadsheetId.trim()) {
+      window.localStorage.setItem(PREF_SPREADSHEET_ID_KEY, spreadsheetId.trim());
+    } else {
+      window.localStorage.removeItem(PREF_SPREADSHEET_ID_KEY);
+    }
+  } catch {
+    // Ignore storage restriction errors
+  }
+}
+
+export function buildClientGoogleUser(fbUser: {
+  uid: string;
+  email: string | null;
+  displayName: string | null;
+  photoURL: string | null;
+}): StcdUser {
+  const email = (fbUser.email || '').trim().toLowerCase();
+  const displayName = (fbUser.displayName || email.split('@')[0] || 'Pengguna Google').trim();
+  const nowIso = new Date().toISOString();
+  return {
+    id: fbUser.uid,
+    username: email ? email.split('@')[0] : fbUser.uid,
+    displayName,
+    email,
+    role: 'user',
+    authProvider: 'google',
+    googleSub: fbUser.uid,
+    picture: fbUser.photoURL || undefined,
+    activeSpreadsheetId: getStoredSpreadsheetIdPreference(),
+    failedAttempts: 0,
+    isLocked: false,
+    lockedUntil: null,
+    createdAt: nowIso,
+    updatedAt: nowIso,
+    lastLoginAt: nowIso,
+  };
+}
 
 export function registerSessionClearedListener(callback: (() => void) | null): void {
   onSessionClearedCallback = callback;
@@ -123,8 +181,41 @@ async function authedFetch<T>(path: string, init: RequestInit = {}): Promise<T> 
 }
 
 export async function fetchAuthStatus(): Promise<StcdAuthStatus> {
-  const response = await fetch(`${AUTH_BASE}/status`);
-  return parseResponseJson<StcdAuthStatus>(response);
+  if (staticModeActive) {
+    return {
+      appName: APP_NAME,
+      version: APP_VERSION,
+      authProvider: 'google',
+      mode: 'static',
+      totalUsers: 1,
+    };
+  }
+
+  try {
+    const response = await fetch(`${AUTH_BASE}/status`);
+    const contentType = response.headers.get('content-type') || '';
+    if (!response.ok || !contentType.includes('application/json')) {
+      staticModeActive = true;
+      return {
+        appName: APP_NAME,
+        version: APP_VERSION,
+        authProvider: 'google',
+        mode: 'static',
+        totalUsers: 1,
+      };
+    }
+    const status = (await response.json()) as StcdAuthStatus;
+    return { ...status, mode: 'backend' };
+  } catch {
+    staticModeActive = true;
+    return {
+      appName: APP_NAME,
+      version: APP_VERSION,
+      authProvider: 'google',
+      mode: 'static',
+      totalUsers: 1,
+    };
+  }
 }
 
 export async function loginWithGoogleAccessToken(
@@ -143,6 +234,10 @@ export async function loginWithGoogleAccessToken(
 }
 
 export async function logoutStcdSession(): Promise<void> {
+  if (staticModeActive) {
+    clearStcdAuthState();
+    return;
+  }
   const token = inMemoryAccessToken;
   try {
     await fetch(`${AUTH_BASE}/logout`, {
@@ -161,8 +256,22 @@ export async function fetchStcdProfile(): Promise<{ user: StcdUser }> {
 }
 
 export async function saveActiveSpreadsheetPreference(
-  spreadsheetId: string | null
+  spreadsheetId: string | null,
+  currentUserFallback?: StcdUser
 ): Promise<{ user: StcdUser }> {
+  setStoredSpreadsheetIdPreference(spreadsheetId);
+  if (staticModeActive || !inMemoryAccessToken) {
+    if (currentUserFallback) {
+      return {
+        user: {
+          ...currentUserFallback,
+          activeSpreadsheetId: spreadsheetId,
+          updatedAt: new Date().toISOString(),
+        },
+      };
+    }
+    throw new StcdApiError('Mode statis aktif.', 0, 'STATIC_MODE');
+  }
   return authedFetch<{ user: StcdUser }>('/active-spreadsheet', {
     method: 'PUT',
     body: JSON.stringify({ spreadsheetId }),

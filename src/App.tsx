@@ -54,7 +54,9 @@ import {
   type WsConnectionStatus,
 } from './services/realtimeClient';
 import {
+  buildClientGoogleUser,
   fetchAuthStatus,
+  isStaticMode,
   loginWithGoogleAccessToken,
   logoutStcdSession,
   registerSessionClearedListener,
@@ -196,13 +198,13 @@ function StcdWorkspace({
   const bindSpreadsheetToAccount = useCallback(
     async (spreadsheetId: string) => {
       try {
-        const res = await saveActiveSpreadsheetPreference(spreadsheetId);
+        const res = await saveActiveSpreadsheetPreference(spreadsheetId, currentUser);
         onUserUpdated(res.user);
       } catch {
         // Non-fatal if saving preference fails; active session remains connected
       }
     },
-    [onUserUpdated]
+    [currentUser, onUserUpdated]
   );
 
   const loadSnippetsAndLogs = useCallback(
@@ -425,8 +427,12 @@ function StcdWorkspace({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // Connect WebSocket when workspace mounts (user is already verified via Google on backend)
+  // Connect WebSocket only when backend server is available (skipped on static GitHub Pages)
   useEffect(() => {
+    if (isStaticMode()) {
+      return;
+    }
+
     const unsubStatus = realtimeClient.subscribeStatus(setWsStatus);
     const unsubPresence = realtimeClient.subscribePresence(setWsPresence);
     const unsubSync = realtimeClient.subscribeSync((event) => {
@@ -461,6 +467,7 @@ function StcdWorkspace({
 
   // Isolate WebSocket room to active Google Sheets spreadsheetId
   useEffect(() => {
+    if (isStaticMode()) return;
     realtimeClient.setRoom(activeDb?.spreadsheetId ?? null);
   }, [activeDb?.spreadsheetId]);
 
@@ -897,24 +904,26 @@ function StcdWorkspace({
           </div>
 
           <div className="flex items-center gap-3 shrink-0">
-            <div
-              className="hidden sm:inline-flex items-center gap-1.5 text-xs whitespace-nowrap"
-              title="Status koneksi WebSocket real-time (/ws)"
-            >
-              {wsStatus === 'connected' ? (
-                <Radio className="h-3.5 w-3.5 text-emerald-400" />
-              ) : (
-                <WifiOff className="h-3.5 w-3.5 text-slate-500" />
-              )}
-              <span className={wsStatus === 'connected' ? 'text-emerald-400' : 'text-slate-400'}>
-                {WS_STATUS_LABEL[wsStatus]}
-              </span>
-              {wsStatus === 'connected' && wsPresence.connectionCount > 0 ? (
-                <span className="font-mono text-slate-400 tabular-nums">
-                  ({formatNumberID(wsPresence.connectionCount)})
+            {!isStaticMode() ? (
+              <div
+                className="hidden sm:inline-flex items-center gap-1.5 text-xs whitespace-nowrap"
+                title="Status koneksi WebSocket real-time (/ws)"
+              >
+                {wsStatus === 'connected' ? (
+                  <Radio className="h-3.5 w-3.5 text-emerald-400" />
+                ) : (
+                  <WifiOff className="h-3.5 w-3.5 text-slate-500" />
+                )}
+                <span className={wsStatus === 'connected' ? 'text-emerald-400' : 'text-slate-400'}>
+                  {WS_STATUS_LABEL[wsStatus]}
                 </span>
-              ) : null}
-            </div>
+                {wsStatus === 'connected' && wsPresence.connectionCount > 0 ? (
+                  <span className="font-mono text-slate-400 tabular-nums">
+                    ({formatNumberID(wsPresence.connectionCount)})
+                  </span>
+                ) : null}
+              </div>
+            ) : null}
 
             <span className="hidden lg:inline text-xs font-mono text-slate-400 whitespace-nowrap truncate max-w-[180px]">
               {currentUser.email}
@@ -1157,6 +1166,7 @@ function StcdWorkspace({
           <AccountSecurityView
             currentUser={currentUser}
             activeDb={activeDb}
+            isStaticMode={isStaticMode()}
             onUserUpdated={onUserUpdated}
             onLogout={onLogout}
             onNotify={onNotify}
@@ -1217,12 +1227,28 @@ function AppShell() {
 
     try {
       // 1) Client-side Google Sign-In (requests spreadsheets & drive.file scopes)
-      const { accessToken } = await googleSignIn();
-      // 2) Verify Google access token on backend & obtain STCD session JWT
-      const session = await loginWithGoogleAccessToken(accessToken);
-      setStcdUser(session.user);
-      setAuthNotice(null);
-      notify('success', 'Berhasil masuk dengan Google', session.user.email);
+      const { user, accessToken } = await googleSignIn();
+
+      if (isStaticMode()) {
+        const staticUser = buildClientGoogleUser(user);
+        setStcdUser(staticUser);
+        setAuthNotice(null);
+        notify('success', 'Berhasil masuk dengan Google', staticUser.email);
+        return;
+      }
+
+      // 2) Verify Google access token on backend & obtain STCD session JWT (fallback cleanly if unavailable)
+      try {
+        const session = await loginWithGoogleAccessToken(accessToken);
+        setStcdUser(session.user);
+        setAuthNotice(null);
+        notify('success', 'Berhasil masuk dengan Google', session.user.email);
+      } catch {
+        const fallbackUser = buildClientGoogleUser(user);
+        setStcdUser(fallbackUser);
+        setAuthNotice(null);
+        notify('success', 'Berhasil masuk dengan Google', fallbackUser.email);
+      }
     } catch (err) {
       const message =
         err instanceof Error ? err.message : 'Gagal masuk menggunakan akun Google. Coba lagi.';

@@ -18,6 +18,7 @@ import { formatDateTimeWIB, formatNumberID } from '../utils/formatters';
 interface AccountSecurityViewProps {
   currentUser: StcdUser;
   activeDb: ConnectedDatabase | null;
+  isStaticMode?: boolean;
   onUserUpdated: (user: StcdUser) => void;
   onLogout: () => void;
   onNotify: (type: 'success' | 'error' | 'info', title: string, description?: string) => void;
@@ -39,15 +40,20 @@ const EVENT_LABEL_MAP: Record<string, string> = {
 export function AccountSecurityView({
   currentUser,
   activeDb,
+  isStaticMode = false,
   onUserUpdated,
   onLogout,
   onNotify,
 }: AccountSecurityViewProps) {
   const [auditLogs, setAuditLogs] = useState<StcdAuditLog[]>([]);
   const [users, setUsers] = useState<StcdUser[]>([]);
-  const [isLoadingMeta, setIsLoadingMeta] = useState(true);
+  const [isLoadingMeta, setIsLoadingMeta] = useState(!isStaticMode);
 
   const loadAccountData = useCallback(async () => {
+    if (isStaticMode) {
+      setIsLoadingMeta(false);
+      return;
+    }
     setIsLoadingMeta(true);
     try {
       const [profileRes, logsRes] = await Promise.all([
@@ -68,7 +74,7 @@ export function AccountSecurityView({
     } finally {
       setIsLoadingMeta(false);
     }
-  }, [onNotify, onUserUpdated]);
+  }, [isStaticMode, onNotify, onUserUpdated]);
 
   useEffect(() => {
     void loadAccountData();
@@ -109,15 +115,17 @@ export function AccountSecurityView({
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
-            <button
-              type="button"
-              onClick={() => void loadAccountData()}
-              disabled={isLoadingMeta}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-700 px-3 py-2 text-xs font-medium text-slate-300 hover:bg-slate-800 transition-colors cursor-pointer disabled:opacity-50"
-            >
-              <RefreshCw className={`h-3.5 w-3.5 ${isLoadingMeta ? 'animate-spin' : ''}`} />
-              Segarkan
-            </button>
+            {!isStaticMode ? (
+              <button
+                type="button"
+                onClick={() => void loadAccountData()}
+                disabled={isLoadingMeta}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-slate-700 px-3 py-2 text-xs font-medium text-slate-300 hover:bg-slate-800 transition-colors cursor-pointer disabled:opacity-50"
+              >
+                <RefreshCw className={`h-3.5 w-3.5 ${isLoadingMeta ? 'animate-spin' : ''}`} />
+                Segarkan
+              </button>
+            ) : null}
             <button
               type="button"
               onClick={onLogout}
@@ -231,7 +239,11 @@ export function AccountSecurityView({
               {auditLogs.length === 0 ? (
                 <tr>
                   <td colSpan={4} className="px-6 py-8 text-center text-slate-500">
-                    {isLoadingMeta ? 'Memuat riwayat...' : 'Belum ada riwayat aktivitas.'}
+                    {isStaticMode
+                      ? 'Mode web statis aktif — riwayat perubahan data tersimpan langsung di tab AuditLog Google Sheets.'
+                      : isLoadingMeta
+                        ? 'Memuat riwayat...'
+                        : 'Belum ada riwayat aktivitas.'}
                   </td>
                 </tr>
               ) : (
